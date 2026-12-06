@@ -34,13 +34,14 @@ import Layout from '../layouts/Layout.astro';
         <p class="dd-mono dd-kicker"><span id="dd-count">—</span> <span class="dd-rule"></span> <span id="dd-date">—</span></p>
         <h1>Daily <em>digest.</em></h1>
         <div class="dd-head-actions">
+          <select id="dd-day" class="dd-ghost dd-select" aria-label="Choose digest day"></select>
           <button id="dd-refresh" class="dd-ghost" type="button">REFRESH STATUS</button>
           <span id="dd-stale" class="dd-mono dd-warn" hidden>RAINDROP STATUS MAY BE OUT OF DATE</span>
         </div>
       </div>
       <div id="dd-empty" class="dd-empty" hidden>
-        <p>Nothing in today’s digest yet.</p>
-        <p class="dd-mono">THE 08:30 IST RUN FILLS THIS IN</p>
+        <p id="dd-empty-msg">Nothing in today’s digest yet.</p>
+        <p id="dd-empty-note" class="dd-mono">THE 08:30 IST RUN FILLS THIS IN</p>
       </div>
       <div id="dd-groups"></div>
     </section>
@@ -168,6 +169,8 @@ import Layout from '../layouts/Layout.astro';
     $('dd-count').textContent = `${arts.length} ${arts.length === 1 ? 'ARTICLE' : 'ARTICLES'}`;
     $('dd-stale').hidden = !data.status_stale;
     $('dd-empty').hidden = arts.length > 0;
+    $('dd-empty-msg').textContent = data.is_today ? 'Nothing in today’s digest yet.' : 'Nothing in this day’s digest.';
+    $('dd-empty-note').hidden = !data.is_today;
     const groups = $('dd-groups');
     groups.replaceChildren();
     let n = 0;
@@ -183,14 +186,37 @@ import Layout from '../layouts/Layout.astro';
     }
   }
 
+  const DAYS_BACK = 3;
+  const daySel = () => $('dd-day') as HTMLSelectElement;
+  function buildDays() {
+    const sel = daySel();
+    sel.replaceChildren();
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const lbl = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+    const now = Date.now();
+    for (let i = 0; i <= DAYS_BACK; i++) {
+      const t = new Date(now - i * 86400000);
+      const o = document.createElement('option');
+      o.value = i === 0 ? 'today' : fmt.format(t);
+      const parts = lbl.formatToParts(t).reduce((m: any, p) => (m[p.type] = p.value, m), {});
+      const name = i === 0 ? 'TODAY' : i === 1 ? 'YESTERDAY' : `${parts.weekday} · ${parts.day} ${parts.month}`.toUpperCase();
+      o.textContent = name;
+      sel.append(o);
+    }
+    sel.value = 'today';
+  }
+
   async function loadDigest(refresh = false) {
-    const { res, data } = await api('/digests/today' + (refresh ? '?refresh=1' : ''));
+    const day = daySel().value || 'today';
+    const path = day === 'today' ? '/digests/today' : '/digests/' + day;
+    const { res, data } = await api(path + (refresh ? '?refresh=1' : ''));
     if (!res.ok) throw new Error('load failed');
     render(data);
     show('content');
   }
 
   async function boot() {
+    buildDays();
     try { await loadDigest(); }
     catch (e) {
       if (e instanceof AuthError) show('login');
@@ -223,6 +249,19 @@ import Layout from '../layouts/Layout.astro';
     show('login');
   });
 
+  daySel().addEventListener('change', async () => {
+    const sel = daySel();
+    sel.disabled = true;
+    $('dd-groups').replaceChildren();
+    $('dd-empty').hidden = true;
+    $('dd-count').textContent = 'LOADING…';
+    try { await loadDigest(); } catch (e) {
+      if (e instanceof AuthError) show('login');
+      else { $('dd-count').textContent = '—'; $('dd-empty').hidden = false; $('dd-empty-msg').textContent = 'Could not load this digest. Try again.'; $('dd-empty-note').hidden = true; }
+    }
+    sel.disabled = false;
+  });
+
   $('dd-refresh').addEventListener('click', async () => {
     const b = $('dd-refresh') as HTMLButtonElement;
     b.disabled = true; b.textContent = 'REFRESHING…';
@@ -248,6 +287,8 @@ import Layout from '../layouts/Layout.astro';
   .dd-note { color:#777a70; font-size:8px; }
   .dd-ghost { background:none; border:1px solid #ffffff22; color:var(--muted); font-size:8px; padding:9px 13px; cursor:pointer; transition:border-color .2s,color .2s; }
   .dd-ghost:hover:not(:disabled) { border-color:#f1eb5a75; color:var(--acid); }
+  .dd-select { appearance:none; -webkit-appearance:none; border-radius:0; padding-right:13px; }
+  .dd-select option { background:#121412; color:#f2efdf; }
   .dd-ghost:disabled { opacity:.5; cursor:default; }
   .dd-center { flex:1; display:grid; place-items:center; padding:60px 0; }
   .dd-pulse { color:var(--dim); font-size:9px; animation:dd-pulse 1.4s ease-in-out infinite; }
