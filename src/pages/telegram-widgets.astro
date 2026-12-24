@@ -56,6 +56,7 @@ const src = [
   ['Widgets guide (Telegram)', 'https://core.telegram.org/bots/widgets'],
   ['Bot API changelog: 10.4', 'https://core.telegram.org/bots/api-changelog#november-9-2026'],
   ['Bot API reference: sendWidget', 'https://core.telegram.org/bots/api#sendwidget'],
+  ['Production restriction (GitHub issue #947)', 'https://github.com/tdlib/telegram-bot-api/issues/947'],
   ['Launch coverage (Digital Trends)', 'https://www.digitaltrends.com/phones/telegram-is-turning-chat-messages-into-mini-apps-because-apparently-switching-apps-is-so-last-year/'],
 ];
 ---
@@ -68,7 +69,7 @@ const src = [
       <p class="kicker">TELEGRAM · BOT API 10.4</p>
       <h1>An app inside <em>a message.</em></h1>
       <p class="lede">Since November 2026, a Telegram bot can send a <strong>widget</strong>: a tiny interactive program that lives in the chat bubble. Think polls, price tickers, games and checkout buttons. Nothing opens, nothing loads from a website.</p>
-      <p class="note"><b>Today:</b> on the production servers, widgets work only in a private chat with the bot and can’t be forwarded. Groups, inline mode and forwarding are on Telegram’s test server only.</p>
+      <p class="note"><b>Currently blocked:</b> Telegram’s guide says widgets work in private bot chats, but since 13 November 2026 production has refused them for general bots with <code>INPUT_MEDIA_WIDGET_NOT_ALLOWED</code>. A Telegram maintainer <a href="https://github.com/tdlib/telegram-bot-api/issues/947">confirmed on 10 December</a> they still can’t be used in production. The test server is the way to try them.</p>
     </header>
 
     <section>
