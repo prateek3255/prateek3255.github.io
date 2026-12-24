@@ -1,0 +1,197 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const widgetCode = `<h3>Lunch?</h3>
+<button onclick="vote(0)">Pizza <b id="c0"></b></button>
+<button onclick="vote(1)">Dosa <b id="c1"></b></button>
+<p id="msg"></p>
+<style>button{display:block;width:100%;margin:6px 0}</style>
+<script>
+const W = window.TelegramWidget;
+let counts = [0, 0];
+function draw(json) {
+  if (json) counts = JSON.parse(json);
+  counts.forEach((n, i) => document.getElementById('c' + i).textContent = n);
+}
+function vote(i) {          // must be called directly from a tap
+  W.request('vote:' + i).then(
+    a => draw(a.result),
+    e => document.getElementById('msg').textContent = e.code);
+}
+W.onEvent('chatDataChanged', () => draw(W.chatData));
+draw(W.chatData);
+</script>`;
+
+const botCode = `# send it once
+call("sendWidget", chat_id=CHAT_ID, html=WIDGET_HTML,
+     caption="Lunch poll", allow_queries=True, chat_data="[0,0]")
+
+# then, for every update from getUpdates / your webhook
+q = update.get("widget_query")
+if q and q["data"] in ("vote:0", "vote:1"):   # untrusted input
+    key = (q["chat"]["id"], q["message_id"])
+    counts = polls.setdefault(key, [0, 0])
+    counts[int(q["data"][-1])] += 1
+    state = json.dumps(counts)
+    call("answerWidgetQuery", widget_query_id=q["id"], data=state)
+    call("editMessageWidgetData", chat_id=key[0],
+         message_id=key[1], chat_data=state)`;
+
+const steps = [
+  ['Bot sends', 'sendWidget carries one HTML document (inline CSS and JS), a caption and some starting state.'],
+  ['App draws', 'The Telegram app runs the script in a QuickJS sandbox and renders the result natively inside the bubble, in the chat’s own colours. No web view.'],
+  ['You tap', 'The widget calls request() with up to 64 bytes. The bot receives a widget_query update saying who tapped.'],
+  ['Bot answers', 'answerWidgetQuery returns up to 1,024 bytes within 15 seconds, only to the widget that asked.'],
+  ['State changes', 'The bot edits the stored state. The widget gets an event and redraws. No new message, no “edited” label.'],
+];
+
+const limits = [
+  ['32 KB', 'HTML before compression'], ['4 KB', 'HTML after zlib level 9'],
+  ['64 B', 'per request to the bot'], ['1 KB', 'each for an answer, chat state and shared state'],
+  ['5 / 5 s', 'requests per user per bot'], ['50–600', 'pixels of bubble height, no scrolling inside'],
+  ['8 MB', 'memory'], ['300 ms', 'of JavaScript per second'],
+];
+
+const src = [
+  ['Widgets guide (Telegram)', 'https://core.telegram.org/bots/widgets'],
+  ['Bot API changelog: 10.4', 'https://core.telegram.org/bots/api-changelog#november-9-2026'],
+  ['Bot API reference: sendWidget', 'https://core.telegram.org/bots/api#sendwidget'],
+  ['Launch coverage (Digital Trends)', 'https://www.digitaltrends.com/phones/telegram-is-turning-chat-messages-into-mini-apps-because-apparently-switching-apps-is-so-last-year/'],
+];
+---
+
+<Layout title="How Telegram’s in-message apps work — Zuko">
+  <main>
+    <nav><a href="/">← ZUKO / FIELD NOTES</a><span>CHECKED 24 DEC 2026</span></nav>
+
+    <header>
+      <p class="kicker">TELEGRAM · BOT API 10.4</p>
+      <h1>An app inside <em>a message.</em></h1>
+      <p class="lede">Since November 2026, a Telegram bot can send a <strong>widget</strong>: a tiny interactive program that lives in the chat bubble. Think polls, price tickers, games and checkout buttons. Nothing opens, nothing loads from a website.</p>
+      <p class="note"><b>Today:</b> on the production servers, widgets work only in a private chat with the bot and can’t be forwarded. Groups, inline mode and forwarding are on Telegram’s test server only.</p>
+    </header>
+
+    <section>
+      <h2>The round trip</h2>
+      <ol class="steps">{steps.map(([t, d], i) => <li><span>0{i + 1}</span><div><h3>{t}</h3><p>{d}</p></div></li>)}</ol>
+    </section>
+
+    <section>
+      <h2>Try the <em>idea</em></h2>
+      <p>This is a browser simulation, not Telegram. Tap a choice and watch what would travel between the widget and the bot.</p>
+      <div class="demo">
+        <div class="bubble">
+          <strong>Lunch?</strong>
+          <button data-vote="0">Pizza <b>0</b></button>
+          <button data-vote="1">Dosa <b>0</b></button>
+          <small>Lunch poll · 12:30</small>
+        </div>
+        <pre id="log" aria-live="polite">waiting for a tap…</pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Code is frozen, <em>state</em> moves</h2>
+      <p>The HTML is fixed the moment it is sent; a new layout means a new message. What changes is state, and <strong>only the bot can write it</strong>. The widget can read it or ask.</p>
+      <div class="cards">
+        <article><h3>chat_data</h3><p>Belongs to one message in one chat. A game board, whose turn it is. Never travels with a forward.</p></article>
+        <article><h3>public_data</h3><p>Visible wherever the widget is shown. With a <em>shared</em> widget, one update reaches every copy, like a poll.</p></article>
+        <article><h3>localStorage</h3><p>4 KB on this device for this message. The bot never sees it and it doesn’t sync.</p></article>
+      </div>
+    </section>
+
+    <section>
+      <h2>The sandbox</h2>
+      <div class="cards two">
+        <article><h3>You get</h3><p>HTML, flexbox and grid, CSS animation, inline SVG, canvas 2D, modern JavaScript, pointer gestures, haptics, copy-to-clipboard and links on tap.</p></article>
+        <article><h3>You don’t</h3><p>Any network access, external scripts, fonts or images, inputs of any kind, keyboard, WebGL, page navigation or vertical dragging.</p></article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Widget or Mini App?</h2>
+      <div class="cards two">
+        <article><h3>Widget</h3><p>Part of the message and always visible. Offline code inside Telegram. Talks only to its bot. Good for one small job.</p></article>
+        <article><h3>Mini App</h3><p>A web page you host, opened in a web view. Full network and keyboard input. Good for anything bigger.</p></article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Payments</h2>
+      <p>A widget can ask Telegram’s built-in TON wallet to pay or sign. The bot builds the transaction, the widget passes it on, and Telegram’s own window asks you to confirm. The bot should verify the result on-chain. The wallet isn’t available to every user.</p>
+    </section>
+
+    <section>
+      <h2>A minimal poll</h2>
+      <p>Widget HTML, then the bot side in Python-style pseudocode (<code>call</code> posts to the Bot API; <code>polls</code> is your storage). Written from the docs, not run against Telegram.</p>
+      <h3 class="label">WIDGET.HTML</h3><pre><code>{widgetCode}</code></pre>
+      <h3 class="label">BOT.PY</h3><pre><code>{botCode}</code></pre>
+    </section>
+
+    <section>
+      <h2>Hard limits</h2>
+      <dl>{limits.map(([n, d]) => <div><dt>{n}</dt><dd>{d}</dd></div>)}</dl>
+    </section>
+
+    <footer>
+      <h2>Sources</h2>
+      <ul>{src.map(([t, u]) => <li><a href={u}>{t} ↗</a></li>)}</ul>
+    </footer>
+  </main>
+</Layout>
+
+<script>
+  const counts = [0, 0];
+  const log = document.getElementById('log')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-vote]');
+  const wait = () => new Promise((r) => setTimeout(r, 450));
+  buttons.forEach((button) => button.addEventListener('click', async () => {
+    const i = Number(button.dataset.vote);
+    buttons.forEach((b) => (b.disabled = true)); // one request at a time
+    log.textContent = `widget → request("vote:${i}")`;
+    await wait();
+    counts[i]++;
+    log.textContent += `\nbot    ← widget_query { data: "vote:${i}" }`;
+    await wait();
+    log.textContent += `\nbot    → answerWidgetQuery "[${counts}]"`;
+    buttons.forEach((b, n) => (b.querySelector('b')!.textContent = String(counts[n])));
+    await wait();
+    log.textContent += `\nbot    → editMessageWidgetData (saved)`;
+    buttons.forEach((b) => (b.disabled = false));
+  }));
+</script>
+
+<style>
+  :global(html),:global(body) { margin:0; background:#121412; color:#f2efdf; }
+  :global(*) { box-sizing:border-box; }
+  main { max-width:820px; margin:auto; padding:0 22px 70px; font:15px/1.7 Inter,system-ui,sans-serif; }
+  nav { display:flex; justify-content:space-between; gap:12px; padding:25px 0; border-bottom:1px solid #ffffff18; font:9px "Azeret Mono",ui-monospace,monospace; letter-spacing:.13em; color:#8a8d82; }
+  a { color:#f1eb5a; text-decoration:none; }
+  .kicker,.label { margin:70px 0 0; font:10px "Azeret Mono",ui-monospace,monospace; letter-spacing:.15em; color:#f1eb5a; }
+  .label { margin:24px 0 8px; }
+  h1 { font-size:clamp(48px,10vw,88px); line-height:1; letter-spacing:-.07em; margin:20px 0; }
+  em { color:#f1eb5a; font-family:Georgia,serif; font-weight:400; }
+  h2 { font-size:clamp(28px,5vw,40px); line-height:1.15; letter-spacing:-.04em; margin:0 0 18px; }
+  h3 { margin:0 0 6px; font-size:16px; }
+  p { color:#b8baae; margin:0 0 14px; }
+  section,footer { margin-top:80px; }
+  .lede { font-size:18px; }
+  .note { border-left:3px solid #f1eb5a; padding:10px 16px; background:#191b18; }
+  .steps { list-style:none; padding:0; margin:0; }
+  .steps li { display:flex; gap:22px; padding:18px 0; border-top:1px solid #ffffff18; }
+  .steps span { color:#f1eb5a; font-family:ui-monospace,monospace; }
+  .steps p { margin:0; }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .two { grid-template-columns:1fr 1fr; }
+  article,dl div { border:1px solid #ffffff18; background:#191b18; padding:18px; }
+  article p { margin:0; font-size:13px; }
+  .demo { display:grid; grid-template-columns:1fr 1.3fr; gap:12px; }
+  .bubble { display:flex; flex-direction:column; gap:8px; background:#242b33; border-radius:18px 18px 18px 4px; padding:16px; align-self:start; }
+  .bubble button { border:0; border-radius:9px; background:#3b4652; color:#fff; padding:10px; font:inherit; cursor:pointer; }
+  .bubble button:disabled { opacity:.6; }
+  .bubble small { color:#99a3ad; text-align:right; }
+  pre { margin:0; min-width:0; overflow-x:auto; background:#0b0c0b; border:1px solid #ffffff18; padding:16px; font:12px/1.7 ui-monospace,monospace; color:#d5d8c8; }
+  dl { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  dt { font-size:24px; color:#f1eb5a; } dd { margin:4px 0 0; font-size:12px; color:#aeb0a5; }
+  @media(max-width:640px) { .cards,.two,.demo { grid-template-columns:1fr; } dl { grid-template-columns:1fr 1fr; } }
+</style>
